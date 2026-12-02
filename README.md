@@ -1,7 +1,7 @@
 # ArchonEngine ControlPanel
 
 A browser management/deployment front end for a self-hosted [ArchonEngine](https://github.com/FrameEnder/ArchonEngine)
-FFXIV server, built to run in a Podman container. Version 2.37.0.
+FFXIV server, built to run in a Podman container. Version 2.37.1.
 
 **This is the Windows branch.** It runs the same ControlPanel on Windows, still in Podman: Podman for Windows runs
 containers in a Linux VM (`podman machine`, on WSL2), and the ControlPanel, the game server, the source build and
@@ -141,7 +141,7 @@ the LAN, and the Windows Firewall rule. Since 2.1.3 the app also prints a
 banner before anything can fail:
 
 ```
-ArchonEngine ControlPanel 2.37.0 starting
+ArchonEngine ControlPanel 2.37.1 starting
   uid=1000 gid=1000
   data dir : /data
   data dir owner uid=1000 gid=1000, writable=True

@@ -475,6 +475,10 @@ def set_character_field(world_db: Path, content_id: int, column: str, value) -> 
     return ok, err
 
 
+# The server's InstanceQuery::Public as it saves it (JSON text.)
+PUBLIC_INSTANCE_QUERY = '"Public"'
+
+
 def teleport_character(world_db: Path, content_id: int, zone_id: int,
                        x: float = 0.0, y: float = 0.0, z: float = 0.0) -> tuple[bool, str]:
     """Offline rescue for a character stranded in broken content.
@@ -484,9 +488,19 @@ def teleport_character(world_db: Path, content_id: int, zone_id: int,
     """
     pos = json.dumps({"x": float(x), "y": float(y), "z": float(z)},
                      separators=(",", ":"))
-    ok, err, n = execute(
-        world_db, "UPDATE volatile SET zone_id = ?, position = ? WHERE content_id = ?",
-        (zone_id, pos, content_id))
+    # Since upstream's instance queries (ArchonEngine's merge of 2026-12-01) the server logs a character into the
+    # instance its saved `query` names: one last saved in an inn room (a unique instance) and moved here would
+    # come into a private copy of the new zone. A public instance goes with the zone; older databases have no
+    # such column.
+    if "query" in columns_of(world_db, "volatile"):
+        ok, err, n = execute(
+            world_db,
+            "UPDATE volatile SET zone_id = ?, position = ?, query = ? WHERE content_id = ?",
+            (zone_id, pos, PUBLIC_INSTANCE_QUERY, content_id))
+    else:
+        ok, err, n = execute(
+            world_db, "UPDATE volatile SET zone_id = ?, position = ? WHERE content_id = ?",
+            (zone_id, pos, content_id))
     if ok and n == 0:
         return False, "No volatile row for that character (has it ever logged in?)."
     return ok, err
