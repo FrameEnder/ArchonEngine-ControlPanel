@@ -17,6 +17,11 @@ The game's own data (2.34.0, Bob: "if we extend the API harness ... you could br
 `/harness/sheets` and `/harness/sheet/<name>` read any Excel sheet from the game install the server reads, through
 the active build's `kawari-questdump sheet` in a throwaway container (as Quest Lab runs it). Read-only like the rest;
 what comes back is Square Enix's data, for looking at, never for committing.
+
+Quest dumps (2.38.0, Bob: "I'd like to implement a way for you to retrieve dumps yourself"): `/harness/quests` and
+`/harness/quest/<id>` give a quest's dump (quest.json and the client script's listing) from Quest Lab's store, and
+when it hasn't been dumped, run `kawari-questdump dump` (or `chain`) as Quest Lab's Dump does and keep what it wrote
+there. That stored copy is the only thing they leave behind: nothing about the server changes.
 """
 
 from __future__ import annotations
@@ -254,8 +259,18 @@ def harness_index():
                                                             "filter) and objects (instance ID, name, kind, position, "
                                                             "all physis reads), up to 2000. ?object=ID[,ID] "
                                                             "&layer=part of a name &kind=EventNPC...",
+            at("dashboard.harness_quest", quest_id=1358): "a quest's dump (quest.json: params, listeners, todos, "
+                                                          "rewards; and the client script's listing), from Quest "
+                                                          "Lab's store, dumped with kawari-questdump first when it "
+                                                          "isn't there. ?listing=0 leaves the listing out "
+                                                          "&refresh=1 dumps it again. Square Enix's data: look, "
+                                                          "don't commit",
+            at("dashboard.harness_quests"): f"the dumps stored; ?ids=1358,1359 (up to {MOST_QUESTS}, dumping "
+                                             "those that aren't) or ?after=ID&count=N (the N quests after ID in "
+                                             "its journal genre, kawari-questdump chain) gives them whole; "
+                                             "&listing=1 adds the listings &refresh=1 dumps again",
         },
-        "changing_things": "nothing here changes the server. Restarting, building, deploying and sending a bundle "
+        "changing_things": "nothing here changes the server (the quest dumps are kept in Quest Lab's store). Restarting, building, deploying and sending a bundle "
                            "are on the dashboard's pages (Overview, Updates & branches, Diagnostics).",
     })
 
@@ -487,6 +502,105 @@ def harness_sheet(name: str):
     if value is None:
         return _error(problem, 503)
     return jsonify({"ok": True, **value})
+
+
+# ════════════════════════════════════════════════════════════════════════════
+#  Quest dumps
+# ════════════════════════════════════════════════════════════════════════════
+QUEST_IDS = re.compile(r"^[0-9, ]{1,400}$")
+MOST_QUESTS = 40
+MOST_LISTING_CHARS = 400_000
+# One dump at a time: the tool writes into Quest Lab's store.
+_dump_lock = threading.Lock()
+
+
+def _dump_quests(args: list[str]) -> str:
+    """Runs `kawari-questdump <args> --listing` into Quest Lab's store; "" or what went wrong."""
+    from . import questlab
+    status = questlab.tool_status()
+    if not status["ok"]:
+        return status["reason"]
+    out = _Collect()
+    with _dump_lock:
+        result = podman().run_once(questlab._tool_spec([*args, "--listing"]), out, timeout=900)
+    if not result.ok:
+        said = " ".join(line.strip() for line in out.lines[-3:])
+        return f"{questlab.TOOL} {args[0]} failed ({result.error}): {said}"
+    return ""
+
+
+def _dump_answer(dump, listing: bool) -> dict:
+    answer = {"quest_id": dump.quest_id, "script": dump.script, "name": dump.name, "level": dump.level,
+              "files": [f.name for f in dump.files()], "quest": dump.quest}
+    if listing:
+        text = dump.listing()
+        answer["listing"] = text[:MOST_LISTING_CHARS]
+        if len(text) > MOST_LISTING_CHARS:
+            answer["listing_cut_at"] = MOST_LISTING_CHARS
+    return answer
+
+
+def _flag(name: str, default: bool) -> bool:
+    value = request.args.get(name)
+    return default if value is None else value not in ("0", "false", "no", "")
+
+
+@dashboard.route("/harness/quest/<int:quest_id>")
+@auth.admin_required
+def harness_quest(quest_id: int):
+    from . import questlab
+    from kawari_core import questlab as Q
+    root = questlab._root()
+    dump = None if _flag("refresh", False) else Q.find_dump(root, quest_id)
+    dumped = False
+    if dump is None:
+        problem = _dump_quests(["dump", str(quest_id)])
+        if problem:
+            return _error(problem, 503)
+        dump, dumped = Q.find_dump(root, quest_id), True
+        if dump is None:
+            return _error(f"{questlab.TOOL} wrote no dump for quest {quest_id} (no such quest?)", 404)
+    return jsonify({"ok": True, "dumped_now": dumped, **_dump_answer(dump, _flag("listing", True))})
+
+
+@dashboard.route("/harness/quests")
+@auth.admin_required
+def harness_quests():
+    from . import questlab
+    from kawari_core import questlab as Q
+    root = questlab._root()
+    listing = _flag("listing", False)
+    ids_text, after = request.args.get("ids", "").strip(), request.args.get("after", "").strip()
+    if ids_text:
+        if not QUEST_IDS.match(ids_text):
+            return _error("ids are quest IDs, e.g. 1358,1359")
+        ids = list(dict.fromkeys(int(q) for q in ids_text.replace(" ", "").split(",") if q))[:MOST_QUESTS]
+        refresh = _flag("refresh", False)
+        have = {d.quest_id: d for d in Q.scan_dumps(root)}
+        missing = [q for q in ids if refresh or q not in have]
+        if missing:
+            problem = _dump_quests(["dump", *map(str, missing)])
+            if problem:
+                return _error(problem, 503)
+            have = {d.quest_id: d for d in Q.scan_dumps(root)}
+        return jsonify({"ok": True, "dumped_now": missing,
+                        "not_found": [q for q in ids if q not in have],
+                        "quests": [_dump_answer(have[q], listing) for q in ids if q in have]})
+    if after:
+        try:
+            start, count = int(after), max(1, min(MOST_QUESTS, int(request.args.get("count", 10))))
+        except ValueError:
+            return _error("after is a quest ID, count a number")
+        since = time.time() - 1
+        problem = _dump_quests(["chain", str(start), str(count)])
+        if problem:
+            return _error(problem, 503)
+        written = [d for d in Q.scan_dumps(root) if (d.folder / "quest.json").stat().st_mtime >= since]
+        return jsonify({"ok": True, "after": start,
+                        "quests": [_dump_answer(d, listing) for d in written]})
+    # What's stored.
+    return jsonify({"ok": True, "quests": [{"quest_id": d.quest_id, "script": d.script, "name": d.name,
+                                            "level": d.level} for d in Q.scan_dumps(root)]})
 
 
 LAYOUT_WHERE = re.compile(r"^[A-Za-z0-9_ ,-]{1,120}$")
