@@ -1,7 +1,7 @@
 # ArchonEngine ControlPanel
 
 A browser management/deployment front end for a self-hosted [ArchonEngine](https://github.com/FrameEnder/ArchonEngine)
-FFXIV server, built to run in a rootless Podman container. Version 2.38.0.
+FFXIV server, built to run in a rootless Podman container. Version 2.38.1.
 
 How its features work, and how they depend on the ArchonEngine, is documented in the fork's
 `docs/src/fork/kawari-web.md`; that page is updated with every change here.
@@ -130,7 +130,7 @@ the running image contains the current code. Since 2.1.3 the app also prints a
 banner before anything can fail:
 
 ```
-ArchonEngine ControlPanel 2.38.0 starting
+ArchonEngine ControlPanel 2.38.1 starting
   uid=1000 gid=1000
   data dir : /data
   data dir owner uid=1000 gid=1000, writable=True
@@ -673,7 +673,7 @@ administrator, for someone (or Claude, through your browser) debugging it live i
 | Page | What it gives |
 |---|---|
 | `/dashboard/harness` | this list |
-| `/dashboard/harness/status` | is the server up, since when, on which build; capture on or off; who's online |
+| `/dashboard/harness/status` | is the server up, since when, on which build; capture on or off; who's online. `server.image`/`image_id` is what the container runs, `server.runs_active_build` whether that's the active build's image (false or an empty `active_build_image`: the server isn't on the build `build` names; 2.38.1) |
 | `/dashboard/harness/log?lines=&grep=&since=` | the server's log: how far back to read (default 400 lines, most 20,000), a regular expression, a time of day (`HH:MM`, UTC as the log's); the newest 2,000 matches |
 | `/dashboard/harness/log/problems` | the log's lines that say something went wrong, counted by kind: panics, a server restarted, a stuck world, a stream out of step, dropped connections, errors |
 | `/dashboard/harness/captures`, `/dashboard/harness/captures/<file>?lines=&name=&dir=&from=&to=` | the packet captures, and a capture's last records by packet name (a regular expression) and direction (`in`, `out`, `note`); with `from`/`to` (ms, as the records' `t`; 2.36.0) the first records that match in that time, from anywhere in the file |
@@ -787,6 +787,12 @@ the Version history, where switching is a retag). An install goes through the
 same steps as an update: backup, character snapshot, schema map *from that
 commit*, image, activate, recreate. A short commit cannot be fetched by name,
 so the builder falls back to fetching every branch and tag and resolving it.
+
+The image step has to leave `<image>:<build>` behind and `:latest` pointing at it, or the install stops there
+(2.38.1): Podman's build API answers 200 before it builds, so a build that failed part way used to count as built, and
+the server came back up on the previous build's image while the Updates page called the new one active (its Image
+column said "files only"). The Installed card now warns when the active build has no image, and
+`/dashboard/harness/status` says whether the container runs it (`server.runs_active_build`).
 
 ### Building from source
 

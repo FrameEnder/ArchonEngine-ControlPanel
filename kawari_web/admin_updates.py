@@ -626,9 +626,7 @@ def _image_step(job):
     if p.mode != "socket":
         raise RuntimeError("Building or retagging the image needs the Podman socket.")
     if short in p.image_tags(image):
-        result = p.tag_image(f"{image}:{short}", f"{image}:latest")
-        if not result.ok:
-            raise RuntimeError(result.error)
+        p.tag_latest(f"{image}:{short}", f"{image}:latest")
         return f"retagged the existing {image}:{short}"
     store = V.BuildStore(s.data_dir)
     store.stage_context(sha)
@@ -636,7 +634,7 @@ def _image_step(job):
     result = p.build(build_context_tar(s.build_dir), f"{image}:{short}", job)
     if not result.ok:
         raise RuntimeError(result.error)
-    p.tag_image(f"{image}:{short}", f"{image}:latest")
+    p.tag_latest(f"{image}:{short}", f"{image}:latest")
     return f"built {image}:{short}"
 
 

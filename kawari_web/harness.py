@@ -36,6 +36,7 @@ from collections import Counter
 from flask import jsonify, request, url_for
 
 from kawari_core import dbtools
+from kawari_core.versions import BuildStore
 
 from . import __version__, auth, diagnostics
 from .admin_base import dashboard, podman, runner, settings
@@ -200,9 +201,24 @@ def _server_state() -> dict:
         return {"podman": "none", "running": False}
     try:
         state = p.inspect(settings().shell.container)
+        state.update(_runs_active_build(p, state.get("image_id", "")))
     except Exception as exc:                            # noqa: BLE001
         return {"podman": p.mode, "error": str(exc)}
     return {"podman": p.mode, "container": settings().shell.container, **state}
+
+
+def _runs_active_build(p, running_id: str) -> dict:
+    """Whether the container runs the active build: its image's ID against the ID of the active build's tag
+    (`<image>:<short>`). `active_build_image` "" means that build has no image (its files only), so the server can't
+    be running it: 2.38.0 marked c1776d858 active over an image build that failed, and the server ran the build
+    before it (2026-12-11). `runs_active_build` null when it can't be told (no container, or no CLI or socket)."""
+    entry = BuildStore(settings().data_dir).ledger.active_entry
+    if entry is None:
+        return {}
+    wanted = p.image_id(f"{settings().shell.image}:{entry.short}")
+    bare = lambda image_id: image_id.removeprefix("sha256:")    # noqa: E731
+    return {"active_build_image": wanted,
+            "runs_active_build": (bare(wanted) == bare(running_id)) if running_id else None}
 
 
 def _characters() -> tuple[list, str]:

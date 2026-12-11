@@ -217,7 +217,7 @@ def install_build():
         result = podman().build(build_context_tar(s.build_dir), tag, job)
         if not result.ok:
             raise RuntimeError(result.error)
-        podman().tag_image(tag, f"{s.shell.image}:latest")
+        podman().tag_latest(tag, f"{s.shell.image}:latest")
         return tag
 
     def container(job):
