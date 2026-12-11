@@ -13,6 +13,11 @@
       <dt>Schema map</dt><dd>{{ schema_label }}</dd>
       {% if active.commit_message %}<dt>Commit</dt><dd class="dim">{{ active.commit_message }}</dd>{% endif %}
     </dl>
+    {% if tags and active.short not in tags %}
+      <p class="warn-inline">This build has no image, so the server isn't running it: it runs whichever
+        image was last tagged <span class="mono">latest</span>. Install this build again (or switch to it) to
+        build its image.</p>
+    {% endif %}
     {% else %}<p class="dim">No build installed. Use the Setup page.</p>{% endif %}
     <form method="post" action="{{ url_for('dashboard.check_updates') }}">
       <input type="hidden" name="csrf" value="{{ csrf_token }}">

@@ -138,7 +138,10 @@ class Podman:
             return {"exists": True,
                     "running": bool(state.get("Running")),
                     "status": state.get("Status", "unknown"),
-                    "started_at": state.get("StartedAt", "")}
+                    "started_at": state.get("StartedAt", ""),
+                    # What it runs: the image named when it was created, and that image's ID.
+                    "image": res.data.get("ImageName", ""),
+                    "image_id": res.data.get("Image", "")}
         res = self._cli(["inspect", "--type", "container", "--format",
                          "{{.State.Status}}|{{.State.StartedAt}}", container], timeout=15)
         if not res.ok or not res.data:
@@ -146,6 +149,14 @@ class Podman:
         status, _, started = str(res.data).strip().partition("|")
         return {"exists": True, "running": status == "running",
                 "status": status or "unknown", "started_at": started}
+
+    def image_id(self, ref: str) -> str:
+        """The ID of the image `ref` names ('kawari:c1776d858'), or "" when there is none."""
+        if self.mode == "socket":
+            res = self._request("GET", f"/images/{ref}/json", timeout=15)
+            return res.data.get("Id", "") if res.ok and isinstance(res.data, dict) else ""
+        res = self._cli(["image", "inspect", "--format", "{{.Id}}", ref], timeout=15)
+        return str(res.data).strip() if res.ok and res.data else ""
 
     def image_exists(self, image: str) -> bool:
         if self.mode == "socket":
@@ -201,6 +212,16 @@ class Podman:
         res = self._cli(["images", "--format", "{{.Tag}}", image], timeout=20)
         return {t.strip() for t in str(res.data or "").splitlines() if t.strip()}
 
+    def tag_latest(self, source: str, target: str) -> None:
+        """Tag `source` as `target` and make sure `target` is that image now; raises if not, so nothing goes on to
+        start a container on whatever `target` named before."""
+        result = self.tag_image(source, target)
+        if not result.ok:
+            raise RuntimeError(f"could not tag {source} as {target}: {result.error}")
+        wanted, got = self.image_id(source), self.image_id(target)
+        if not wanted or wanted != got:
+            raise RuntimeError(f"{target} is not {source} after tagging it")
+
     def tag_image(self, source: str, target: str) -> Result:
         if self.mode == "socket":
             repo, _, tag = target.rpartition(":")
@@ -227,6 +248,7 @@ class Podman:
                 conn.send(context_tar)
                 resp = conn.getresponse()
                 buffer = b""
+                errors: list[str] = []
                 while True:
                     chunk = resp.read(4096)
                     if not chunk:
@@ -234,9 +256,19 @@ class Podman:
                     buffer += chunk
                     while b"\n" in buffer:
                         line, buffer = buffer.split(b"\n", 1)
-                        _emit_build_line(line, job)
+                        _emit_build_line(line, job, errors)
+                _emit_build_line(buffer, job, errors)
                 if resp.status >= 400:
                     return Result(False, resp.status, error=f"build HTTP {resp.status}")
+                # The build API answers 200 before it builds anything, so a build that fails part way (a step that
+                # exits non-zero, no space left) only says so in the stream. Before 2.38.1 such a build counted as
+                # built: the image was never tagged, `:latest` stayed the previous build's, and the server came back
+                # up on the old build while the ledger called the new one active (c1776d858, 2026-12-11).
+                if errors:
+                    return Result(False, resp.status, error=f"the image build failed: {errors[-1]}")
+                if not self.image_exists(tag):
+                    return Result(False, resp.status,
+                                  error=f"the image build finished without an image tagged {tag}")
                 return Result(True, resp.status)
             except (OSError, http.client.HTTPException) as exc:
                 return Result(False, error=f"{type(exc).__name__}: {exc}")
@@ -328,7 +360,8 @@ class Podman:
             conn.close()
 
 
-def _emit_build_line(line: bytes, job) -> None:
+def _emit_build_line(line: bytes, job, errors: list | None = None) -> None:
+    """One line of the build API's stream into the job; an error line (`error`, `errorDetail`) also into `errors`."""
     text = line.decode("utf-8", "replace").strip()
     if not text:
         return
@@ -338,7 +371,13 @@ def _emit_build_line(line: bytes, job) -> None:
         if job:
             job.say(text)
         return
-    message = payload.get("stream") or payload.get("error") or ""
+    if not isinstance(payload, dict):
+        return
+    detail = payload.get("errorDetail")
+    error = payload.get("error") or (detail.get("message") if isinstance(detail, dict) else "")
+    if error and errors is not None:
+        errors.append(str(error).strip())
+    message = payload.get("stream") or error or ""
     if message.strip() and job:
         job.say(message.rstrip())
 
