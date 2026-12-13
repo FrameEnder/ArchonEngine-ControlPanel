@@ -336,11 +336,13 @@ def _summarise_quests(row: dict) -> dict:
     active = []
     raw_active = row.get("active")
     entries = raw_active if isinstance(raw_active, list) else []
-    for quest in entries:
-        if not isinstance(quest, dict):
+    for slot, quest in enumerate(entries):
+        # (Quest 0: a journal slot the server emptied, kept while others sit after it.)
+        if not isinstance(quest, dict) or not quest.get("id"):
             continue
         variables = list(quest.get("variables") or [0] * 6)
         active.append({
+            "slot": slot,
             "id": quest.get("id"),
             "sequence": quest.get("sequence"),
             "variables_hex": " ".join(f"{v:02x}" for v in variables),

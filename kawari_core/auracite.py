@@ -818,7 +818,7 @@ def export_extended(ch: chardata.Character, kept: dict | None = None,
             {"id": int(q.get("id", 0)) + QUEST_EVENT_BASE, "sequence": int(q.get("sequence", 0)),
              "flags": 0, "variables": list(q.get("variables", [0] * 6)),
              "accepting_class_job": 0}
-            for q in active if isinstance(q, dict)]
+            for q in active if isinstance(q, dict) and int(q.get("id", 0))]
     if ch.has("quest", "completed_levequests"):
         ext["completed_leves"] = [int(v) for v in ch.get_json("quest", "completed_levequests", [])]
     for key, col in (("gathering_log", "gathered_gathering_items"),
