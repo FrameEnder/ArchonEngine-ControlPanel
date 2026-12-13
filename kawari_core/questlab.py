@@ -453,7 +453,9 @@ def set_completed(ch, quest_ids, done: bool = True) -> int:
 
 
 def active_quests(ch) -> list[dict]:
-    return list(ch.get_json("quest", "active", []) or [])
+    # (A journal slot the server emptied is kept as quest 0 while others sit after it, as the client's is; the
+    # server closes the gaps at the next login. ArchonEngine since 2026-12-13.)
+    return [q for q in (ch.get_json("quest", "active", []) or []) if not isinstance(q, dict) or int(q.get("id", 0))]
 
 
 def set_active(ch, quest_id: int, sequence: int) -> None:

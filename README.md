@@ -1,7 +1,7 @@
 # ArchonEngine ControlPanel
 
 A browser management/deployment front end for a self-hosted [ArchonEngine](https://github.com/FrameEnder/ArchonEngine)
-FFXIV server, built to run in a rootless Podman container. Version 2.38.1.
+FFXIV server, built to run in a rootless Podman container. Version 2.38.2.
 
 How its features work, and how they depend on the ArchonEngine, is documented in the fork's
 `docs/src/fork/kawari-web.md`; that page is updated with every change here.
@@ -130,7 +130,7 @@ the running image contains the current code. Since 2.1.3 the app also prints a
 banner before anything can fail:
 
 ```
-ArchonEngine ControlPanel 2.38.1 starting
+ArchonEngine ControlPanel 2.38.2 starting
   uid=1000 gid=1000
   data dir : /data
   data dir owner uid=1000 gid=1000, writable=True
@@ -631,6 +631,7 @@ stores: a Kawari → Auracite → Kawari round trip loses nothing.
 
 **Dashboard → Diagnostics** gathers what someone debugging the server remotely
 needs, and commits it as one bundle to a private GitHub repository:
+(A character's active quests there and in the Quest lab leave out the journal slots the server emptied but keeps, quest 0, and say which slot each quest is in: 2.38.2.)
 
 * the world server's recent log;
 * packet captures - turn capture on here (it sets `world.packet_capture` in
